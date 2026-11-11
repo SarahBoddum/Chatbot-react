@@ -1,6 +1,7 @@
 import express from "express";
 import cors from "cors";
 import { sql } from "./db.js"
+import { requireAuth } from "./auth.js";
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -14,11 +15,15 @@ app.get("/", (req, res) => {
   });
 });
 
-app.get("/api/threads", async (req, res) => {
+
+
+app.get("/api/threads", requireAuth, async (req, res) => {
+  const userId = req.user_id;
   try {
     const threads = await sql`
-      SELECT id, title, created_at
+      SELECT id, title, created_at 
       FROM threads
+      WHERE user_id = ${userId}
       ORDER BY created_at DESC
     `;
 
@@ -31,15 +36,23 @@ app.get("/api/threads", async (req, res) => {
   }
 });
 
-app.get("/api/threads/:id", async (req, res ) => {
+
+// GET /api/threads/:id
+// Requires authentication – returns a specific thread.
+app.get("/api/threads/:id", requireAuth, async (req, res ) => {
+  const userId = req.user_id;
   const threadId = req.params.id;
 
   try{
     const threads = await sql`
-        SELECT id, title, created_at
+        SELECT id, title, created_at, user_id
         FROM threads
-        WHERE id = ${threadId}
+        WHERE id = ${threadId} AND user_id = ${userId}
       `;
+
+    if (threads.length === 0) {
+      return res.status(404).json({ error: "Thread not found" });
+    }
       res.json(threads[0]);
   } catch (error) {
     console.error("Fejl ved hentning af tråd:", error);
@@ -50,11 +63,21 @@ app.get("/api/threads/:id", async (req, res ) => {
   }
 });
 
-app.get("/api/threads/:id/messages", async (req, res) => {
 
-    const threadId = req.params.id;
-
+// GET /api/threads/:id/messages
+// Requires authentication – returns messages from a thread.
+app.get("/api/threads/:id/messages", requireAuth, async (req, res) => {
+    const userId = req.user_id;
+  const threadId = req.params.id;
   try{
+    const accessCheck = await sql`
+      SELECT id
+      FROM threads
+      WHERE id = ${threadId} AND user_id = ${userId}
+    `;
+    if (accessCheck.length === 0) {
+      return res.json([]);
+    }
     const messages = await sql`
         SELECT id, thread_id, type, content, created_at
         FROM messages
@@ -70,7 +93,12 @@ app.get("/api/threads/:id/messages", async (req, res) => {
   }
 });
 
-app.post("/api/threads/:id/messages", async (req, res) => {
+
+
+// POST /api/threads/:id/messages
+// Requires authentication – adds a message to a thread.
+app.post("/api/threads/:id/messages", requireAuth, async (req, res) => {
+  const userId = req.user_id;
   console.log("POST message-route blev kaldt");
   const threadId = req.params.id;
   const { type, content } = req.body;
@@ -85,7 +113,8 @@ app.post("/api/threads/:id/messages", async (req, res) => {
   try {
     const messages = await sql`
       INSERT INTO messages (thread_id, type, content)
-      VALUES (${threadId}, ${type}, ${content})
+      VALUES (${threadId}, ${type}, ${content}
+      )
       RETURNING id, thread_id, type, content, created_at
     `;
   const userMessage = messages[0];
@@ -93,7 +122,7 @@ app.post("/api/threads/:id/messages", async (req, res) => {
   const conversationHistory = await sql`
     SELECT * 
     FROM messages
-    WHERE thread_id = ${threadId}
+    WHERE thread_id = ${threadId} AND user_id = ${userId}
     ORDER BY created_at ASC
   `;
   const groqMessages = conversationHistory.map((message) =>{
@@ -230,9 +259,25 @@ app.post("/api/test-groq", async (req, res) => {
   }
 });
 
-
-app.post("/api/threads", async (req, res) => {
+// POST /api/threads
+// Create a new thread and assign ownership to the authenticated user
+app.post("/api/threads", requireAuth, async (req, res) => {
+  const userId = req.user_id;
   const { title, content } = req.body;
+  console.log("USER ID FRA AUTH:", req.user_id);
+console.log("USER ID TIL DATABASE:", userId);
+console.log("POST ROUTE USER ID:", userId);
+
+if (!userId) {
+  return res.status(401).json({
+    error: "User ID is missing"
+  });
+}
+
+if (!userId) {
+  console.log("FEJL: req.user_id er undefined eller null");
+  return res.status(401).json({ error: "User ID is missing" });
+}
 
   if (typeof title !== "string" || !title.trim()) {
     return res.status(400).json({
@@ -248,8 +293,8 @@ app.post("/api/threads", async (req, res) => {
 
   try {
     const threads = await sql`
-      INSERT INTO threads (title)
-      VALUES (${title.trim()})
+      INSERT INTO threads (title, user_id)
+      VALUES (${title.trim()}, ${userId})
       RETURNING *
     `;
 
@@ -277,7 +322,10 @@ app.post("/api/threads", async (req, res) => {
 });
 
 
-app.patch("/api/threads/:id", async (req, res) => {
+// PATCH /api/threads/:id
+// Requires authentication – updates a thread title.
+app.patch("/api/threads/:id", requireAuth, async (req, res) => {
+  const userId = req.user_id;
   const threadId =req.params.id; 
   const { title } = req.body;
 
@@ -290,7 +338,7 @@ app.patch("/api/threads/:id", async (req, res) => {
     const threads = await sql `
     UPDATE threads 
     SET title = ${title.trim()}
-    WHERE id = ${threadId}
+    WHERE id = ${threadId} AND user_id = ${userId}
     RETURNING *
     `;
 
@@ -313,13 +361,16 @@ app.patch("/api/threads/:id", async (req, res) => {
 });
 
 
-app.delete("/api/threads/:id", async (req, res) => {
+// DELETE /api/threads/:id
+// Requires authentication – deletes a thread.
+app.delete("/api/threads/:id", requireAuth, async (req, res) => {
+  const userId = req.user_id;
   const threadId = req.params.id;
 
   try {
     const deletedThreads = await sql`
       DELETE FROM threads
-      WHERE id = ${threadId}
+      WHERE id = ${threadId} AND user_id = ${userId}
       RETURNING id
     `;
 

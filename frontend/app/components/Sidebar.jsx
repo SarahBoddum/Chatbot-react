@@ -178,8 +178,9 @@ getUser();
           height={30}
         />
         <span className="user-name">{userEmail || "Loading..."}</span>
+        <button name="intent" type="submit" value="logout">Logout</button>
       </Form>
-      <button name="intent" type="submit" value="logout">Logout</button>
+
     </div>
   );
 }

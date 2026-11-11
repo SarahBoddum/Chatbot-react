@@ -16,5 +16,9 @@ CREATE TABLE messages (
   created_at timestamptz DEFAULT now()
 );
 
+-- Index for hurtigere søgning på user_id
+CREATE INDEX IF NOT EXISTS idx_threads_user_id
+ON public.threads(user_id);
+
 -- Create index for faster queries on thread_id
 CREATE INDEX messages_thread_id_idx ON messages(thread_id);
